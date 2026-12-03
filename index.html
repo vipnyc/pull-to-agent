@@ -1,0 +1,685 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="To do">
+<title>To do — pull to agent</title>
+<style>
+  :root {
+    --bg: #000;
+    --fg: #fff;
+    --gray: #8e8e93;
+    --gray-2: #636366;
+    --fill: #1c1c1e;
+    --fill-2: #2c2c2e;
+    --sep: rgba(84, 84, 88, 0.45);
+    --orange: #ff9f0a;
+    --row-h: 66px;
+    --pad-x: 20px;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", "Segoe UI", Roboto, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -webkit-text-size-adjust: 100%;
+    overscroll-behavior: none;
+  }
+  body {
+    min-height: 100vh;
+    min-height: 100dvh;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .app {
+    max-width: 520px;
+    margin: 0 auto;
+    padding-top: max(env(safe-area-inset-top), 12px);
+    padding-bottom: calc(env(safe-area-inset-bottom) + 24px);
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+
+  /* Header */
+  .nav {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 16px 0;
+    height: 56px;
+    position: relative;
+  }
+  .circle-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: var(--fill);
+    display: grid;
+    place-items: center;
+    transition: transform .25s cubic-bezier(.3,.7,.4,1.4), background-color .2s;
+  }
+  .circle-btn:active { transform: scale(.9); background: var(--fill-2); }
+  .circle-btn svg { display: block; }
+  .header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 18px var(--pad-x) 14px;
+  }
+  .header h1 {
+    margin: 0;
+    font-size: 34px;
+    line-height: 41px;
+    font-weight: 700;
+    letter-spacing: .3px;
+  }
+  .count-pill {
+    height: 30px;
+    min-width: 30px;
+    padding: 0 10px;
+    border-radius: 15px;
+    background: var(--fill-2);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 17px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: #ebebf5;
+    margin-top: 3px;
+  }
+  .roller { display: inline-flex; height: 22px; overflow: hidden; }
+  .digit { height: 22px; overflow: hidden; }
+  .strip {
+    display: flex;
+    flex-direction: column;
+    transition: transform .6s cubic-bezier(.22, 1.2, .36, 1);
+    will-change: transform;
+  }
+  .strip span { height: 22px; line-height: 22px; text-align: center; }
+
+  /* Menu */
+  .menu {
+    position: absolute;
+    top: 58px;
+    right: 16px;
+    min-width: 210px;
+    background: rgba(44, 44, 46, .92);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    backdrop-filter: blur(24px) saturate(180%);
+    border-radius: 14px;
+    overflow: hidden;
+    transform-origin: top right;
+    transform: scale(.6);
+    opacity: 0;
+    pointer-events: none;
+    transition: transform .32s cubic-bezier(.3,1.25,.5,1), opacity .18s;
+    z-index: 20;
+    box-shadow: 0 10px 40px rgba(0,0,0,.6);
+  }
+  .menu.open { transform: scale(1); opacity: 1; pointer-events: auto; }
+  .menu button {
+    display: flex;
+    width: 100%;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 16px;
+    font-size: 17px;
+    text-align: left;
+  }
+  .menu button + button { border-top: .5px solid var(--sep); }
+  .menu button:active { background: rgba(255,255,255,.08); }
+  .menu .muted { color: var(--gray); font-size: 13px; padding: 10px 16px 8px; display: block; }
+
+  /* List */
+  .list { list-style: none; margin: 0; padding: 0; }
+  .row {
+    position: relative;
+    height: var(--row-h);
+    touch-action: pan-y;
+    overflow: hidden;
+    cursor: grab;
+  }
+  .row.dragging { cursor: grabbing; }
+  .block {
+    position: absolute;
+    left: 8px;
+    top: 5px;
+    bottom: 5px;
+    width: 0;
+    background: #fff;
+    border-radius: 16px;
+    overflow: hidden;
+    will-change: width;
+  }
+  .block-inner {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    color: #000;
+    transition: opacity .16s;
+  }
+  .row.committed .block-inner { opacity: 0 !important; }
+  .block-inner svg { width: 24px; height: 24px; display: block; }
+  .block-inner span { font-size: 12px; font-weight: 600; letter-spacing: .1px; }
+  .content {
+    position: absolute;
+    inset: 0;
+    background: var(--bg);
+    display: flex;
+    align-items: center;
+    padding-left: var(--pad-x);
+    will-change: transform;
+  }
+  .text {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding-right: var(--pad-x);
+    margin-left: 14px;
+    border-bottom: .5px solid var(--sep);
+  }
+  .row:last-child .text { border-bottom-color: transparent; }
+  .title {
+    font-size: 17px;
+    line-height: 22px;
+    letter-spacing: -.41px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sub {
+    position: relative;
+    height: 20px;
+    margin-top: 1px;
+    font-size: 15px;
+    line-height: 20px;
+    letter-spacing: -.24px;
+    color: var(--gray);
+  }
+  .sub span {
+    position: absolute;
+    left: 0;
+    right: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: transform .42s cubic-bezier(.2,.9,.3,1), opacity .3s, color .3s;
+  }
+  .sub span.enter { transform: translateY(12px); opacity: 0; }
+  .sub span.leave { transform: translateY(-12px); opacity: 0; }
+  .sub span.working {
+    color: transparent;
+    background: linear-gradient(90deg, #8e8e93 0%, #8e8e93 35%, #e5e5ea 50%, #8e8e93 65%, #8e8e93 100%);
+    background-size: 250% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    animation: shimmer 1.6s linear infinite;
+  }
+  .sub span.needs { color: var(--orange); }
+  @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+
+  /* Status icon */
+  .check {
+    width: 26px;
+    height: 26px;
+    flex: none;
+    margin: -10px;
+    padding: 10px;
+    box-sizing: content-box;
+  }
+  .check svg { width: 26px; height: 26px; display: block; overflow: visible; }
+  .check * { transform-box: fill-box; transform-origin: center; }
+  .ring {
+    fill: none;
+    stroke: var(--gray-2);
+    stroke-width: 1.6;
+    transition: stroke .35s, transform .45s cubic-bezier(.3,1.4,.5,1);
+  }
+  .dot {
+    fill: var(--gray);
+    transform: scale(0);
+    transition: transform .45s cubic-bezier(.3,1.6,.5,1), fill .35s;
+  }
+  .fillc {
+    fill: #fff;
+    transform: scale(0);
+    transition: transform .45s cubic-bezier(.3,1.5,.5,1);
+  }
+  .tick {
+    fill: none;
+    stroke: #000;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-dasharray: 14;
+    stroke-dashoffset: 14;
+    transition: stroke-dashoffset .3s .18s cubic-bezier(.4,0,.2,1);
+  }
+  .row[data-state="working"] .ring { stroke: var(--gray); stroke-width: 1.9; transform: scale(.92); animation: pulse-ring 1.4s ease-in-out infinite; }
+  .row[data-state="working"] .dot { transform: scale(1); animation: pulse-dot 1.4s ease-in-out infinite; }
+  .row[data-state="done"] .ring { stroke: #fff; }
+  .row[data-state="done"] .fillc { transform: scale(1); }
+  .row[data-state="done"] .tick { stroke-dashoffset: 0; }
+  .row[data-state="needs"] .ring { stroke: var(--orange); stroke-width: 1.9; transform: scale(.92); }
+  .row[data-state="needs"] .dot { fill: var(--orange); transform: scale(1); }
+  .row[data-state="done"] .title { color: #fff; }
+  @keyframes pulse-ring { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+  @keyframes pulse-dot { 0%, 100% { transform: scale(1); } 50% { transform: scale(.7); } }
+
+  .hint {
+    margin: 26px var(--pad-x) 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--gray-2);
+    font-size: 13px;
+    line-height: 18px;
+    transition: opacity .5s;
+  }
+  .hint.hidden { opacity: 0; }
+  .hint svg { flex: none; animation: nudge 2.4s ease-in-out infinite; }
+  @keyframes nudge { 0%, 60%, 100% { transform: translateX(0); } 75% { transform: translateX(6px); } }
+
+  .haptic { position: fixed; left: -9999px; top: 0; opacity: 0; pointer-events: none; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sub span.working, .row[data-state="working"] .ring, .row[data-state="working"] .dot, .hint svg { animation: none; }
+  }
+  @media (hover: hover) {
+    .circle-btn:hover { background: var(--fill-2); }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="nav">
+    <button class="circle-btn" id="back" aria-label="Back">
+      <svg width="12" height="20" viewBox="0 0 12 20" fill="none"><path d="M10 2 2 10l8 8" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <button class="circle-btn" id="more" aria-label="More" aria-haspopup="menu" aria-expanded="false">
+      <svg width="22" height="6" viewBox="0 0 22 6" fill="#fff"><circle cx="3" cy="3" r="2.4"/><circle cx="11" cy="3" r="2.4"/><circle cx="19" cy="3" r="2.4"/></svg>
+    </button>
+    <div class="menu" id="menu" role="menu">
+      <span class="muted">Pull a task right to hand it to Agent.</span>
+      <button id="reset" role="menuitem">Reset demo
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
+      </button>
+    </div>
+  </nav>
+
+  <header class="header">
+    <h1>To do</h1>
+    <span class="count-pill" aria-live="polite"><span class="roller" id="count"></span></span>
+  </header>
+
+  <ul class="list" id="list"></ul>
+
+  <div class="hint" id="hint">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13"/><path d="m13 6 6 6-6 6"/></svg>
+    Pull any task to the right to hand it to Agent.
+  </div>
+</div>
+
+<label class="haptic" aria-hidden="true"><input type="checkbox" switch tabindex="-1"></label>
+
+<script>
+(() => {
+  const TASKS = [
+    { title: "Book dinner for Dana\u2019s birthday", sub: "Sat",
+      steps: ["Checking 4 places \u2022 6 people"], result: "Booked \u2022 Sat 7:30 PM \u2022 table for 6", outcome: "done", ms: 2200 },
+    { title: "Cancel the gym trial", sub: "Ends Fri",
+      steps: ["Canceling online"], result: "Canceled \u2022 no charge", outcome: "done", ms: 1700 },
+    { title: "Return the running shoes", sub: "By Thu",
+      steps: ["Starting the return"], result: "Return label sent \u2022 drop off by Thu", outcome: "done", ms: 1900 },
+    { title: "Renew passport", sub: "Expires in March",
+      steps: ["Checking what\u2019s needed"], result: "Needs you \u2022 photo + signature", outcome: "needs", ms: 1800 },
+    { title: "Call the dentist", sub: "Mon",
+      steps: ["Checking open slots"], result: "Needs you \u2022 pick a time", outcome: "needs", ms: 2000 },
+    { title: "Pay the parking ticket", sub: "Due Wed",
+      steps: ["Paying on the city site"], result: "Paid \u2022 $45 \u2022 receipt in email", outcome: "done", ms: 1600 },
+  ];
+
+  const AGENT_SVG = '<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9.2" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="12" r="3.8" fill="currentColor"/></svg>';
+  const STATUS_SVG = '<svg viewBox="0 0 26 26">' +
+    '<circle class="ring" cx="13" cy="13" r="11.2"/>' +
+    '<circle class="dot" cx="13" cy="13" r="4.6"/>' +
+    '<circle class="fillc" cx="13" cy="13" r="12"/>' +
+    '<path class="tick" d="M8.2 13.4l3.2 3.1 6.4-6.8"/></svg>';
+
+  const listEl = document.getElementById("list");
+  const hintEl = document.getElementById("hint");
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  /* ---------- haptics ---------- */
+  const hapticLabel = document.querySelector(".haptic");
+  function haptic(ms = 10) {
+    try {
+      if (navigator.vibrate) navigator.vibrate(ms);
+      else hapticLabel.click();
+    } catch (_) {}
+  }
+
+  /* ---------- count roller ---------- */
+  const countEl = document.getElementById("count");
+  let shownCount = null;
+  function setCount(n) {
+    const str = String(n);
+    if (shownCount === null || String(shownCount).length !== str.length) {
+      countEl.innerHTML = "";
+      for (const ch of str) {
+        const d = document.createElement("span");
+        d.className = "digit";
+        const strip = document.createElement("span");
+        strip.className = "strip";
+        for (let i = 0; i <= 9; i++) {
+          const s = document.createElement("span");
+          s.textContent = i;
+          strip.appendChild(s);
+        }
+        strip.style.transition = "none";
+        strip.style.transform = `translateY(${-ch * 22}px)`;
+        d.appendChild(strip);
+        countEl.appendChild(d);
+        strip.getBoundingClientRect();
+        strip.style.transition = "";
+      }
+    } else {
+      [...countEl.querySelectorAll(".strip")].forEach((strip, i) => {
+        strip.style.transform = `translateY(${-str[i] * 22}px)`;
+      });
+    }
+    shownCount = n;
+  }
+
+  /* ---------- springs ---------- */
+  const active = new Set();
+  let rafId = 0, lastT = 0;
+  function kick() {
+    if (!rafId) { lastT = performance.now(); rafId = requestAnimationFrame(tick); }
+  }
+  function tick(t) {
+    let dt = Math.min(0.032, (t - lastT) / 1000);
+    lastT = t;
+    const steps = Math.max(1, Math.ceil(dt / 0.004));
+    const h = dt / steps;
+    for (const r of active) {
+      for (let i = 0; i < steps; i++) {
+        if (!r.dragging) {
+          const ax = -r.kx * (r.x - 0) - r.cx * r.vx;
+          r.vx += ax * h; r.x += r.vx * h;
+        }
+        const wTarget = r.committed ? BAR_W : Math.max(0, r.x - GAP);
+        const kw = r.committed ? 520 : 2200, cw = r.committed ? 32 : 94;
+        const aw = -kw * (r.w - wTarget) - cw * r.vw;
+        r.vw += aw * h; r.w += r.vw * h;
+      }
+      if (!r.dragging) {
+        if (r.committed && r.x < BAR_W + GAP + 2) r.committed = false, r.el.classList.remove("committed");
+        const settled = Math.abs(r.x) < 0.3 && Math.abs(r.vx) < 4 &&
+          Math.abs(r.w - Math.max(0, r.x - GAP)) < 0.5 && !r.committed;
+        if (settled) { r.x = 0; r.vx = 0; r.w = 0; r.vw = 0; active.delete(r); }
+      }
+      paint(r);
+    }
+    rafId = active.size ? requestAnimationFrame(tick) : 0;
+  }
+
+  const GAP = 14, BAR_W = 10;
+  let threshold = 120, maxPull = 260;
+  function measure() {
+    const w = listEl.clientWidth || 390;
+    threshold = Math.round(Math.min(150, Math.max(100, w * 0.31)));
+    maxPull = Math.round(w * 0.62);
+  }
+  measure();
+  addEventListener("resize", measure);
+
+  function rubber(raw, limit, dim) {
+    if (raw <= limit) return raw;
+    const over = raw - limit;
+    return limit + (1 - 1 / (over / dim * 0.55 + 1)) * dim;
+  }
+
+  function paint(r) {
+    r.content.style.transform = `translate3d(${r.x.toFixed(2)}px,0,0)`;
+    const w = Math.max(0, r.w);
+    r.block.style.width = w.toFixed(2) + "px";
+    r.block.style.borderRadius = Math.min(16, w / 2) + "px";
+    if (!r.committed) {
+      const p = Math.min(1, Math.max(0, (r.x - 30) / (threshold - 30)));
+      r.inner.style.opacity = (p * 1).toFixed(3);
+      r.inner.style.transform = `scale(${(0.55 + 0.45 * p).toFixed(3)})`;
+    }
+  }
+
+  /* ---------- rows ---------- */
+  let rows = [];
+  let timers = [];
+  let openCount = 0;
+
+  function setSub(r, text, cls = "") {
+    const old = r.sub.querySelector("span:not(.leave)");
+    const next = document.createElement("span");
+    next.textContent = text;
+    if (cls) next.classList.add(cls);
+    if (!old || reduceMotion) {
+      r.sub.innerHTML = "";
+      r.sub.appendChild(next);
+      return;
+    }
+    next.classList.add("enter");
+    r.sub.appendChild(next);
+    next.getBoundingClientRect();
+    old.classList.add("leave");
+    next.classList.remove("enter");
+    setTimeout(() => old.remove(), 450);
+  }
+
+  function setState(r, state) {
+    r.state = state;
+    r.el.dataset.state = state;
+  }
+
+  function recount() {
+    openCount = rows.filter(r => r.state !== "done").length;
+    setCount(openCount);
+  }
+
+  function build() {
+    timers.forEach(clearTimeout);
+    timers = [];
+    listEl.innerHTML = "";
+    active.clear();
+    rows = TASKS.map((t, i) => {
+      const li = document.createElement("li");
+      li.className = "row";
+      li.innerHTML =
+        `<div class="block"><div class="block-inner">${AGENT_SVG}<span>Agent</span></div></div>` +
+        `<div class="content"><button class="check" aria-label="Complete">${STATUS_SVG}</button>` +
+        `<div class="text"><div class="title"></div><div class="sub"></div></div></div>`;
+      li.querySelector(".title").textContent = t.title;
+      listEl.appendChild(li);
+      const r = {
+        task: t, el: li,
+        content: li.querySelector(".content"),
+        block: li.querySelector(".block"),
+        inner: li.querySelector(".block-inner"),
+        sub: li.querySelector(".sub"),
+        x: 0, vx: 0, w: 0, vw: 0, kx: 380, cx: 30,
+        dragging: false, committed: false, state: "idle", manual: false,
+      };
+      setState(r, "idle");
+      setSub(r, t.sub);
+      paint(r);
+      li.querySelector(".check").addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (r.suppressClick) return;
+        if (r.state === "idle") { r.manual = true; setState(r, "done"); haptic(8); recount(); }
+        else if (r.state === "done" && r.manual) { r.manual = false; setState(r, "idle"); recount(); }
+      });
+      attachGesture(r);
+      return r;
+    });
+    recount();
+  }
+
+  function handToAgent(r) {
+    setState(r, "working");
+    hintEl.classList.add("hidden");
+    const t = r.task;
+    let delay = 260;
+    t.steps.forEach((s, i) => {
+      timers.push(setTimeout(() => setSub(r, s, "working"), delay));
+      delay += t.ms;
+    });
+    timers.push(setTimeout(() => {
+      if (t.outcome === "done") {
+        setState(r, "done");
+        setSub(r, t.result);
+        haptic(14);
+        recount();
+      } else {
+        setState(r, "needs");
+        setSub(r, t.result, "needs");
+        haptic(20);
+      }
+    }, delay));
+  }
+
+  /* ---------- gesture ---------- */
+  let activeDrag = null;
+
+  function attachGesture(r) {
+    const el = r.el;
+    let id = null, sx = 0, sy = 0, mode = null, lastX = 0, lastT = 0, vel = 0, base = 0;
+
+    el.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (activeDrag && activeDrag !== r) return;
+      id = e.pointerId; sx = e.clientX; sy = e.clientY;
+      mode = null; vel = 0; lastX = e.clientX; lastT = e.timeStamp;
+      base = r.x;
+      r.suppressClick = false;
+      if (e.pointerType === "mouse") e.preventDefault();
+    });
+
+    el.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== id) return;
+      const dx = e.clientX - sx, dy = e.clientY - sy;
+      if (mode === null) {
+        if (Math.hypot(dx, dy) < 7) return;
+        if (Math.abs(dx) > Math.abs(dy) * 1.1) {
+          mode = "h";
+          activeDrag = r;
+          try { el.setPointerCapture(id); } catch (_) {}
+          r.dragging = true;
+          r.suppressClick = true;
+          el.classList.add("dragging");
+          sx = e.clientX - (base > 0 ? base : 0);
+          active.add(r); kick();
+        } else {
+          mode = "v";
+          id = null;
+          return;
+        }
+      }
+      if (mode !== "h") return;
+      e.preventDefault();
+      const raw = e.clientX - sx;
+      let x;
+      if (r.state !== "idle") x = raw > 0 ? rubber(raw * 0.18, 0, 40) : -rubber(-raw * 0.12, 0, 20);
+      else if (raw < 0) x = -rubber(-raw * 0.35, 0, 26);
+      else x = rubber(raw, maxPull, 70);
+      const dt = Math.max(1, e.timeStamp - lastT);
+      vel = vel * 0.6 + ((x - r.x) / dt * 1000) * 0.4;
+      lastT = e.timeStamp; lastX = e.clientX;
+      r.x = x;
+      if (r.state === "idle") {
+        if (!r.committed && x >= threshold) {
+          r.committed = true; el.classList.add("committed"); haptic(12);
+        } else if (r.committed && x < threshold - 18) {
+          r.committed = false; el.classList.remove("committed"); haptic(6);
+        }
+      }
+      kick();
+    });
+
+    const end = (e, cancelled) => {
+      if (e.pointerId !== id) return;
+      id = null;
+      if (mode !== "h") { mode = null; return; }
+      mode = null;
+      r.dragging = false;
+      el.classList.remove("dragging");
+      if (activeDrag === r) activeDrag = null;
+      const fire = r.committed && !cancelled;
+      r.vx = Math.max(-2500, Math.min(2500, vel));
+      if (r.vx > 0) r.vx *= 0.25;
+      active.add(r); kick();
+      if (fire) handToAgent(r);
+      else if (r.committed) { r.committed = false; el.classList.remove("committed"); }
+      setTimeout(() => (r.suppressClick = false), 50);
+    };
+    el.addEventListener("pointerup", (e) => end(e, false));
+    el.addEventListener("pointercancel", (e) => end(e, true));
+    el.addEventListener("lostpointercapture", (e) => { if (e.target === el && e.pointerId === id) end(e, false); });
+  }
+
+  document.addEventListener("touchmove", (e) => {
+    if (activeDrag) e.preventDefault();
+  }, { passive: false });
+  document.addEventListener("selectstart", (e) => e.preventDefault());
+  document.addEventListener("contextmenu", (e) => { if (e.target.closest(".row")) e.preventDefault(); });
+
+  /* ---------- chrome ---------- */
+  const menu = document.getElementById("menu");
+  const more = document.getElementById("more");
+  function toggleMenu(open) {
+    menu.classList.toggle("open", open);
+    more.setAttribute("aria-expanded", String(open));
+  }
+  more.addEventListener("click", (e) => { e.stopPropagation(); toggleMenu(!menu.classList.contains("open")); });
+  document.addEventListener("pointerdown", (e) => {
+    if (menu.classList.contains("open") && !menu.contains(e.target) && !more.contains(e.target)) toggleMenu(false);
+  });
+  document.getElementById("reset").addEventListener("click", () => {
+    toggleMenu(false);
+    hintEl.classList.remove("hidden");
+    build();
+  });
+  document.getElementById("back").addEventListener("click", () => haptic(6));
+
+  build();
+})();
+</script>
+</body>
+</html>
